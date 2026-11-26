@@ -2,7 +2,6 @@ import argparse
 import csv
 import json
 import sys
-import urllib.parse
 from datetime import datetime, timezone
 
 import boto3
@@ -298,10 +297,10 @@ class CloudGuardAuditor:
 
     def generate_reports(self):
         print("\nGenerating Reports...")
-        with open("report.json", "w") as f:
+        with open("report.json", "w", encoding="utf-8") as f:
             json.dump(self.report, f, indent=4)
 
-        with open("report.csv", "w", newline="") as f:
+        with open("report.csv", "w", newline="", encoding="utf-8") as f:
             writer = csv.writer(f)
             writer.writerow(["Category", "Severity", "Resource", "Issue"])
             for category, vulnerabilities in self.report.items():
@@ -313,25 +312,225 @@ class CloudGuardAuditor:
                         vuln["Issue"],
                     ])
 
-        html_content = (
-            "<html><head><title>CloudGuard IAM Auditor Report</title>"
-            "<style>body{font-family: Arial;} table{border-collapse: collapse; width: 100%;} "
-            "th, td{border: 1px solid #ddd; padding: 8px;} th{background-color: #f2f2f2;}</style></head><body>"
-        )
-        html_content += (
-            "<h1>CloudGuard IAM Auditor — AWS Security Report</h1>"
-            "<table><tr><th>Category</th><th>Severity</th><th>Resource</th><th>Issue</th></tr>"
-        )
+        counts = {"CRITICAL": 0, "HIGH": 0, "MEDIUM": 0, "LOW": 0}
+        rows_html = []
+        total_findings = 0
+
         for category, vulnerabilities in self.report.items():
             for vuln in vulnerabilities:
-                severity = vuln.get("Severity", "MEDIUM")
-                html_content += (
-                    f"<tr><td>{category}</td><td>{severity}</td>"
-                    f"<td>{vuln['Resource']}</td><td>{vuln['Issue']}</td></tr>"
-                )
-        html_content += "</table></body></html>"
+                total_findings += 1
+                sev = str(vuln.get("Severity", "MEDIUM")).upper()
+                counts[sev] = counts.get(sev, 0) + 1
 
-        with open("report.html", "w") as f:
+                sev_esc = sev.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+                cat_esc = str(category).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+                res_esc = str(vuln.get("Resource", "")).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+                issue_esc = str(vuln.get("Issue", "")).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+                rows_html.append(
+                    f'<tr data-severity="{sev_esc}">'
+                    f'<td><span class="badge sev-{sev_esc.lower()}">{sev_esc}</span></td>'
+                    f'<td class="cat">{cat_esc}</td>'
+                    f'<td><code>{res_esc}</code></td>'
+                    f'<td>{issue_esc}</td>'
+                    f'</tr>'
+                )
+
+        body_rows = "\n".join(rows_html) or (
+            '<tr><td colspan="4" class="empty">No security findings detected.</td></tr>'
+        )
+        generated_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+
+        html_content = f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CloudGuard IAM Auditor — Security Report</title>
+  <style>
+    :root {{
+      --bg: #0f172a;
+      --card: #1e293b;
+      --card-alt: #162033;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --border: #334155;
+      --crit: #ef4444;
+      --high: #f97316;
+      --med: #eab308;
+      --low: #38bdf8;
+    }}
+    * {{ box-sizing: border-box; }}
+    body {{
+      margin: 0;
+      padding: 28px;
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }}
+    .wrap {{ max-width: 1140px; margin: 0 auto; }}
+    .header {{
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 20px;
+    }}
+    h1 {{ margin: 0; font-size: 24px; letter-spacing: -0.2px; }}
+    .sub {{ color: var(--muted); font-size: 13px; }}
+    .grid {{
+      display: grid;
+      grid-template-columns: repeat(5, minmax(120px, 1fr));
+      gap: 12px;
+      margin-bottom: 18px;
+    }}
+    @media (max-width: 760px) {{
+      .grid {{ grid-template-columns: repeat(2, 1fr); }}
+    }}
+    .stat {{
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 16px;
+    }}
+    .stat .label {{
+      font-size: 11px;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+    }}
+    .stat .num {{
+      font-size: 26px;
+      font-weight: 700;
+      margin-top: 4px;
+    }}
+    .controls {{
+      display: flex;
+      gap: 10px;
+      margin-bottom: 16px;
+      flex-wrap: wrap;
+    }}
+    input, select {{
+      background: var(--card);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 9px 12px;
+      font-size: 14px;
+      outline: none;
+    }}
+    input:focus, select:focus {{ border-color: #60a5fa; }}
+    input {{ flex: 1; min-width: 240px; }}
+    .table-wrap {{
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow-x: auto;
+    }}
+    table {{ width: 100%; border-collapse: collapse; }}
+    th, td {{
+      padding: 12px 14px;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+      font-size: 14px;
+      vertical-align: middle;
+    }}
+    tr:last-child td {{ border-bottom: none; }}
+    th {{
+      background: var(--card-alt);
+      color: var(--muted);
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+    }}
+    tr:hover td {{ background: rgba(255, 255, 255, 0.02); }}
+    code {{
+      background: rgba(15, 23, 42, 0.75);
+      padding: 2px 6px;
+      border-radius: 5px;
+      font-size: 13px;
+    }}
+    .badge {{
+      display: inline-block;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.4px;
+    }}
+    .sev-critical {{ background: rgba(239, 68, 68, 0.2); color: #fca5a5; border: 1px solid var(--crit); }}
+    .sev-high {{ background: rgba(249, 115, 22, 0.2); color: #fdba74; border: 1px solid var(--high); }}
+    .sev-medium {{ background: rgba(234, 179, 8, 0.2); color: #fde047; border: 1px solid var(--med); }}
+    .sev-low {{ background: rgba(56, 189, 248, 0.2); color: #7dd3fc; border: 1px solid var(--low); }}
+    .empty {{ text-align: center; color: var(--muted); padding: 28px; }}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="header">
+      <h1>CloudGuard IAM Auditor — AWS Security Report</h1>
+      <div class="sub">Generated: {generated_at}</div>
+    </div>
+
+    <div class="grid">
+      <div class="stat"><div class="label">Total Findings</div><div class="num">{total_findings}</div></div>
+      <div class="stat"><div class="label">Critical</div><div class="num" style="color:var(--crit)">{counts["CRITICAL"]}</div></div>
+      <div class="stat"><div class="label">High</div><div class="num" style="color:var(--high)">{counts["HIGH"]}</div></div>
+      <div class="stat"><div class="label">Medium</div><div class="num" style="color:var(--med)">{counts["MEDIUM"]}</div></div>
+      <div class="stat"><div class="label">Low</div><div class="num" style="color:var(--low)">{counts["LOW"]}</div></div>
+    </div>
+
+    <div class="controls">
+      <input id="searchInput" type="text" placeholder="Filter by category, resource, or issue..." />
+      <select id="sevFilter">
+        <option value="ALL">All Severities</option>
+        <option value="CRITICAL">CRITICAL</option>
+        <option value="HIGH">HIGH</option>
+        <option value="MEDIUM">MEDIUM</option>
+        <option value="LOW">LOW</option>
+      </select>
+    </div>
+
+    <div class="table-wrap">
+      <table id="findingsTable">
+        <thead>
+          <tr>
+            <th>Severity</th>
+            <th>Category</th>
+            <th>Resource</th>
+            <th>Issue</th>
+          </tr>
+        </thead>
+        <tbody>
+          {body_rows}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <script>
+    const searchEl = document.getElementById("searchInput");
+    const sevEl = document.getElementById("sevFilter");
+    const rows = Array.from(document.querySelectorAll("#findingsTable tbody tr[data-severity]"));
+
+    function filterRows() {{
+      const query = searchEl.value.trim().toLowerCase();
+      const selectedSev = sevEl.value;
+      rows.forEach((row) => {{
+        const matchesSev = selectedSev === "ALL" || row.dataset.severity === selectedSev;
+        const matchesText = !query || row.textContent.toLowerCase().includes(query);
+        row.style.display = matchesSev && matchesText ? "" : "none";
+      }});
+    }}
+
+    searchEl.addEventListener("input", filterRows);
+    sevEl.addEventListener("change", filterRows);
+  </script>
+</body>
+</html>"""
+
+        with open("report.html", "w", encoding="utf-8") as f:
             f.write(html_content)
 
         print("Reports saved: report.json, report.csv, report.html")
