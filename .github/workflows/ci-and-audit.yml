@@ -1,10 +1,12 @@
-﻿name: CloudGuard CI & Security Audit
+name: CloudGuard CI & Security Audit
 
 on:
 push:
-branches: [main]
+branches:
+  - main
 pull_request:
-branches: [main]
+branches:
+  - main
 schedule:
 - cron: "0 3 * * *"
 workflow_dispatch:
@@ -28,7 +30,7 @@ steps:
   - name: Run unit & benchmark tests
     env:
       AWS_DEFAULT_REGION: us-east-1
-    run: pytest -v
+    run: python -m pytest -v
 
 aws-audit:
 name: Scheduled AWS Posture Audit
