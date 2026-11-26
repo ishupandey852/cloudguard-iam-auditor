@@ -1,67 +1,67 @@
 name: CloudGuard CI & Security Audit
 
-on:
-push:
-branches:
-  - main
-pull_request:
-branches:
-  - main
-schedule:
-- cron: "0 3 * * *"
-workflow_dispatch:
+"on":
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
 
 jobs:
-test:
-name: Run Moto & Pytest Suite
-runs-on: ubuntu-latest
-steps:
-  - name: Checkout repository
-    uses: actions/checkout@v4
+  test:
+    name: Run Moto & Pytest Suite
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-  - name: Set up Python 3.11
-    uses: actions/setup-python@v5
-    with:
-      python-version: "3.11"
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
 
-  - name: Install dependencies
-    run: pip install -r requirements.txt
+      - name: Install dependencies
+        run: pip install -r requirements.txt
 
-  - name: Run unit & benchmark tests
-    env:
-      AWS_DEFAULT_REGION: us-east-1
-    run: python -m pytest -v
+      - name: Run unit & benchmark tests
+        env:
+          AWS_DEFAULT_REGION: us-east-1
+        run: python -m pytest -v
 
-aws-audit:
-name: Scheduled AWS Posture Audit
-needs: test
-if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-runs-on: ubuntu-latest
-steps:
-  - name: Checkout repository
-    uses: actions/checkout@v4
+  aws-audit:
+    name: Scheduled AWS Posture Audit
+    needs: test
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-  - name: Set up Python 3.11
-    uses: actions/setup-python@v5
-    with:
-      python-version: "3.11"
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
 
-  - name: Install dependencies
-    run: pip install -r requirements.txt
+      - name: Install dependencies
+        run: pip install -r requirements.txt
 
-  - name: Run CloudGuard IAM Auditor
-    env:
-      AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
-      AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-      AWS_DEFAULT_REGION: ${{ secrets.AWS_DEFAULT_REGION }}
-    run: python cloud_scanner.py --fail-on HIGH
+      - name: Run CloudGuard IAM Auditor
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: ${{ secrets.AWS_DEFAULT_REGION }}
+        run: python cloud_scanner.py --fail-on HIGH
 
-  - name: Upload audit reports
-    if: always()
-    uses: actions/upload-artifact@v4
-    with:
-      name: cloudguard-audit-reports
-      path: |
-        report.json
-        report.csv
-        report.html
+      - name: Upload audit reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cloudguard-audit-reports
+          path: |
+            report.json
+            report.csv
+            report.html
